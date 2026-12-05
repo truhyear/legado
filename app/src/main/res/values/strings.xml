@@ -1600,6 +1600,7 @@
     <string name="view_code">查看代码</string>
     <string name="show_bookname">显示书名</string>
     <string name="float_permission_rationale">阅读需要悬浮窗权限来显示播放窗口</string>
+    <string name="media_play_removed">当前版本已移除音视频功能</string>
     <string name="video">视频</string>
     <string name="float_window">悬浮窗</string>
     <string name="playback_speed">倍速</string>

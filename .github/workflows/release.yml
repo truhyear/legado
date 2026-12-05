@@ -13,6 +13,9 @@ on:
 permissions:
   contents: write
 
+env:
+  INIT_SCRIPT: .github/gradle/ci-mirror.init.gradle
+
 jobs:
   release:
     name: Build signed release
@@ -31,36 +34,7 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Configure Gradle mirrors
-        run: |
-          # Maven Central 会返回 429（限流），Google Maven 在部分地区不可达，
-          # 统一前置阿里云镜像，保留官方源作为兜底。
-          mkdir -p ~/.gradle/init.d
-          cat > ~/.gradle/init.d/mirror.gradle <<'EOF'
-          def ALIYUN_GOOGLE = 'https://maven.aliyun.com/repository/google'
-          def ALIYUN_PUBLIC = 'https://maven.aliyun.com/repository/public'
-          def ALIYUN_PLUGIN = 'https://maven.aliyun.com/repository/gradle-plugin'
-          def JITPACK = 'https://jitpack.io'
-          settingsEvaluated { settings ->
-              settings.pluginManagement.repositories { h ->
-                  h.clear()
-                  h.maven { url = ALIYUN_PLUGIN }
-                  h.maven { url = ALIYUN_GOOGLE }
-                  h.maven { url = ALIYUN_PUBLIC }
-                  h.maven { url = JITPACK }
-                  h.gradlePluginPortal()
-              }
-              settings.dependencyResolutionManagement.repositories { h ->
-                  h.clear()
-                  h.maven { url = ALIYUN_GOOGLE }
-                  h.maven { url = ALIYUN_PUBLIC }
-                  h.maven { url = JITPACK }
-                  h.mavenCentral()
-              }
-          }
-          EOF
-
-      - name: Install platform 36 / build-tools 36.0.0
+      - name: Install platform 36 / build-tools
         run: |
           SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           echo "sdk.dir=$SDK_ROOT" > local.properties
@@ -97,7 +71,7 @@ jobs:
           chmod +x gradlew
           # app/build.gradle 里 storeFile file(...) 以 app/ 为基准解析相对路径，
           # 必须传绝对路径，否则会去找 app/signing/keystore.jks
-          ./gradlew :app:assembleRelease -PskipVitalLint=true \
+          ./gradlew --init-script "$INIT_SCRIPT" :app:assembleRelease -PskipVitalLint=true \
             -PVERSION_NAME=${{ steps.ver.outputs.name }} \
             -PRELEASE_STORE_FILE=${{ github.workspace }}/signing/keystore.jks \
             -PRELEASE_STORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }} \

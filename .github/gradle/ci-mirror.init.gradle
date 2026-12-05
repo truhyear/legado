@@ -1,0 +1,30 @@
+// CI/本机通用镜像初始化脚本：把阿里云镜像插到仓库列表最前面，保留官方源兜底。
+// 用法： ./gradlew --init-script .github/gradle/ci-mirror.init.gradle :app:assembleDebug
+// 说明：Maven Central 对 CI 出口 IP 常返回 429（限流），Google Maven 在部分地区不可达。
+def ALIYUN_GOOGLE = 'https://maven.aliyun.com/repository/google'
+def ALIYUN_PUBLIC = 'https://maven.aliyun.com/repository/public'
+def ALIYUN_PLUGIN = 'https://maven.aliyun.com/repository/gradle-plugin'
+
+// maven{} 会立刻把仓库加进 handler，addFirst 会因重名失败；所以先建/找到，再搬到最前
+def moveToFront = { handler, name, url ->
+    def repo = handler.findByName(name)
+    if (repo == null) {
+        repo = handler.maven { r -> r.name = name; r.url = url }
+    }
+    handler.remove(repo)
+    handler.addFirst(repo)
+}
+
+settingsEvaluated { settings ->
+    // 插件仓库：只前置，不清空（清空会丢掉 androidx.room 等插件 marker 的官方源）
+    settings.pluginManagement.repositories { h ->
+        moveToFront(h, 'aliyunPublic', ALIYUN_PUBLIC)
+        moveToFront(h, 'aliyunGoogle', ALIYUN_GOOGLE)
+        moveToFront(h, 'aliyunPlugin', ALIYUN_PLUGIN)
+    }
+    // 依赖仓库：同样前置镜像，官方 google()/mavenCentral() 仍在末尾兜底
+    settings.dependencyResolutionManagement.repositories { h ->
+        moveToFront(h, 'aliyunPublicDep', ALIYUN_PUBLIC)
+        moveToFront(h, 'aliyunGoogleDep', ALIYUN_GOOGLE)
+    }
+}

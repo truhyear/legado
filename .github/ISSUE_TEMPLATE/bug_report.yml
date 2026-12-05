@@ -1,0 +1,57 @@
+name: Bug 报告
+description: 崩溃、功能异常、书源解析失败
+labels: ['bug', 'need-triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提 issue 前请先搜索现有 issue；崩溃请务必附日志（设置 → 其他 → 崩溃日志）。
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 设置 → 关于 里的版本号，以及 versionCode（形如 3.26.120600 / 10489）
+      placeholder: 3.26.120600 (10489)
+    validations:
+      required: true
+  - type: dropdown
+    id: abi
+    attributes:
+      label: 设备架构
+      options: ['arm64-v8a', 'armeabi-v7a', 'x86_64', '不确定']
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 机型 / Android 版本
+      placeholder: 小米 14 / Android 16 (API 36)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开…
+        2. 点击…
+        3. 出现…
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果 / 实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: 崩溃日志或错误日志
+      description: 直接粘贴文本，不要用截图代替
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息
+      description: 涉及的书源 JSON、书籍链接、是否可稳定复现

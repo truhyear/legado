@@ -88,6 +88,43 @@ jobs:
           find app/build/outputs/apk -name '*.apk' -exec cp {} dist/ \;
           ls -l dist
 
+      - name: Generate release notes
+        run: |
+          PREV="$(git describe --tags --abbrev=0 "${GITHUB_SHA}^" 2>/dev/null || true)"
+          if [ -n "$PREV" ]; then
+            RANGE="${PREV}..${GITHUB_SHA}"
+            RANGE_DESC="${PREV} → ${{ steps.ver.outputs.name }}"
+          else
+            RANGE="${GITHUB_SHA}~40..${GITHUB_SHA}"
+            RANGE_DESC="首个版本"
+          fi
+          APK="$(find dist -name '*.apk' -print -quit)"
+          SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
+          SIZE="$(du -h "$APK" | cut -f1)"
+          COMMITS="$(git rev-list --count "$RANGE")"
+          FIXES="$(git log --no-merges --pretty=format:%s "$RANGE" | grep -c '^fix' || true)"
+          FEATS="$(git log --no-merges --pretty=format:%s "$RANGE" | grep -c '^feat' || true)"
+          {
+            echo "## 更新日志"
+            echo ""
+            echo "- 版本：\`${{ steps.ver.outputs.name }}\`（versionCode \`$(git rev-list --count HEAD | awk '{print 10000+$1}')\`）"
+            echo "- 区间：${RANGE_DESC}，共 ${COMMITS} 个提交（新功能 ${FEATS} / 修复 ${FIXES}）"
+            echo "- 文件：\`$(basename "$APK")\`，${SIZE}"
+            echo "- SHA256：\`${SHA}\`"
+            echo ""
+            echo "### 改动明细"
+            echo ""
+            git log --no-merges --pretty=format:'- %s（%h，%ad）' --date=short "$RANGE"
+            echo ""
+            echo ""
+            echo "### 安装说明"
+            echo ""
+            echo "- 直接覆盖安装即可，数据不丢；包名 \`io.legado.app.refgd\`，可与官方版共存"
+            echo "- 签名变更后无法覆盖旧版，需先卸载（会丢本地数据，先做备份）"
+          } > release-notes.md
+          echo '--- release-notes.md ---'
+          cat release-notes.md
+
       - name: Verify signature
         run: |
           APK="$(find dist -name '*.apk' -print -quit)"
@@ -102,7 +139,7 @@ jobs:
           name: ${{ steps.ver.outputs.name }}
           draft: false
           prerelease: false
-          generate_release_notes: true
+          body_path: release-notes.md
           files: dist/*.apk
 
       - name: Upload artifact

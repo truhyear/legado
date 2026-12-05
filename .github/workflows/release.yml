@@ -7,9 +7,107 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'versionName（留空则�?3.<yy.MMddHH> 自动生成�?
+        description: 'versionName（留空则用 3.<yy.MMddHH> 自动生成）'
         required: false
 
 permissions:
   contents: write
 
+jobs:
+  release:
+    name: Build signed release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          # 不开 gradle cache：失败运行留下的负面元数据缓存会让插件解析一直失败
+
+      - name: Install platform 36 / build-tools
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          echo "sdk.dir=$SDK_ROOT" > local.properties
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "platforms;android-36" "build-tools;36.0.0" "build-tools;35.0.0"
+          echo "$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Decode keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KEYSTORE_BASE64 未配置"; exit 1
+          fi
+          mkdir -p signing
+          echo "$KEYSTORE_BASE64" | base64 -d > signing/keystore.jks
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version_name }}" ]; then
+            V="${{ github.event.inputs.version_name }}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            V="${GITHUB_REF_NAME}"
+          else
+            V="3.$(TZ=Asia/Shanghai date +%y.%m%d%H)"
+          fi
+          echo "name=$V" >> "$GITHUB_OUTPUT"
+          echo "versionName=$V"
+
+      - name: Assemble release
+        run: |
+          chmod +x gradlew
+          # 用官方仓库：GitHub runner 出海通畅；阿里云镜像对海外 IP 会返回 502，反而拖垮插件解析。
+          # app/build.gradle 里 storeFile file(...) 以 app/ 为基准解析相对路径，必须传绝对路径。
+          build() {
+            ./gradlew :app:assembleRelease -PskipVitalLint=true \
+              -PVERSION_NAME=${{ steps.ver.outputs.name }} \
+              -PRELEASE_STORE_FILE=${{ github.workspace }}/signing/keystore.jks \
+              -PRELEASE_STORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }} \
+              -PRELEASE_KEY_ALIAS=${{ secrets.KEY_ALIAS }} \
+              -PRELEASE_KEY_PASSWORD=${{ secrets.KEY_PASSWORD }} \
+              --stacktrace
+          }
+          # Maven Central 偶发 429 限流，首次失败自动重试一次
+          build || { echo "::warning::首次构建失败，30 秒后重试"; sleep 30; build; }
+
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          # 实际产物在 app/build/outputs/apk/app/release/（有 flavor 子目录）
+          find app/build/outputs/apk -name '*.apk' -print
+          find app/build/outputs/apk -name '*.apk' -exec cp {} dist/ \;
+          ls -l dist
+
+      - name: Verify signature
+        run: |
+          APK="$(find dist -name '*.apk' -print -quit)"
+          if [ -z "$APK" ]; then echo "::error::没有找到 APK"; exit 1; fi
+          echo "apk=$APK"
+          apksigner verify --print-certs "$APK"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.name }}
+          name: ${{ steps.ver.outputs.name }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: dist/*.apk
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: legado-release-${{ steps.ver.outputs.name }}
+          path: dist/*.apk
+          retention-days: 30

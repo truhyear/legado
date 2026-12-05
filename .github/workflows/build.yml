@@ -14,9 +14,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  INIT_SCRIPT: .github/gradle/ci-mirror.init.gradle
-
 jobs:
   build:
     name: Build debug APK
@@ -54,11 +51,11 @@ jobs:
       - name: Assemble debug
         run: |
           chmod +x gradlew
-          ./gradlew --init-script "$INIT_SCRIPT" :app:assembleDebug -PskipVitalLint=true --stacktrace
+          ./gradlew :app:assembleDebug -PskipVitalLint=true --stacktrace
 
       - name: Lint (non blocking)
         continue-on-error: true
-        run: ./gradlew --init-script "$INIT_SCRIPT" :app:lintAppDebug -PskipVitalLint=true
+        run: ./gradlew :app:lintAppDebug -PskipVitalLint=true
 
       - name: Collect artifacts
         run: |

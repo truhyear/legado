@@ -151,6 +151,29 @@ gh secret set KEY_PASSWORD
 
 ---
 
+## 4.5 CI 踩坑记录（都是实跑踩出来的，改工作流前先看）
+
+| 坑 | 现象 | 结论 |
+| --- | --- | --- |
+| `android-actions/setup-android@v3` | 20 秒内必失败 | 该 action 执行 `sdkmanager tools`，新版 SDK 已移除该包 → **不要用**，直接用 runner 自带的 `/usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager` |
+| 阿里云镜像放 CI | `502 Bad Gateway` 拉 KSP 插件 marker，插件解析直接失败 | 阿里云对 GitHub 海外出口 IP 不稳定 → **CI 用官方仓库**，镜像只留本机（本机 `maven.google.com` 不通才需要） |
+| Maven Central 429 | `Received status code 429` 拉 splitties AAR | CI 出口 IP 被限流 → 构建步骤加 **失败自动重试一次** |
+| `actions/setup-java` 的 `cache: gradle` | 插件 marker 报 not found，且每次换一个包报错 | 失败运行的负面元数据缓存被同 key 复用 → release 工作流 **关闭 gradle cache** |
+| keystore 路径 | `Keystore file '.../app/signing/keystore.jks' not found` | `storeFile file(...)` 以 `app/` 为基准 → 传 **绝对路径** `${{ github.workspace }}/signing/keystore.jks` |
+| `find ... \| head -n1` 取 APK | `FileNotFoundException: `（路径为空） | Actions 默认 `bash -eo pipefail`，SIGPIPE 让变量为空 → 用 `find -print -quit`，并先 `cp` 到 `dist/` |
+
+签发的 APK 校验（已实测）：
+
+```
+Signer #1 certificate DN: CN=legado fork, OU=truhyear, O=legado, L=CN, ST=CN, C=CN
+SHA-256: 67da2d643e2d555f1cc8cad202341953649b32847151df22d6648760f232f89d
+package: io.legado.app.refgd  versionCode 10499  versionName 3.26.120600
+```
+
+> versionCode 会随提交数增长（`10000 + commits`），所以同一个 tag 在不同提交上重跑会得到不同 versionCode —— 发版前先确认 tag 指向的提交。
+
+---
+
 ## 5. 上游同步（关键：没有共同祖先）
 
 `refgd/legado` 与源仓库 `Luoyacheng/legado-E` 的历史**不留共同祖先**（实测 `git merge-base` 不可用，GitHub compare 直接报 no common ancestor）。所以：

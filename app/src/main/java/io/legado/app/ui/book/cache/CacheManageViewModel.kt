@@ -2,7 +2,6 @@ package io.legado.app.ui.book.cache
 
 import android.app.Application
 import android.os.Build
-import android.net.Uri
 import android.system.Os
 import androidx.annotation.StringRes
 import androidx.lifecycle.MutableLiveData
@@ -15,36 +14,24 @@ import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
-import io.legado.app.help.exoplayer.ExoPlayerHelper
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.CacheBookManifest
 import io.legado.app.help.book.CacheManifestHelper
 import io.legado.app.help.book.getBookSource
-import io.legado.app.help.book.isAudio
 import io.legado.app.help.book.isImage
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isNotShelf
-import io.legado.app.help.book.isType
-import io.legado.app.help.book.isVideo
 import io.legado.app.help.book.removeType
 import io.legado.app.model.CacheBook
-import io.legado.app.model.analyzeRule.AnalyzeUrl
-import io.legado.app.model.analyzeRule.AnalyzeUrl.Companion.getMediaRequest
-import io.legado.app.model.webBook.WebBook
 import io.legado.app.utils.FileUtils
-import io.legado.app.utils.GSON
-import io.legado.app.utils.MD5Utils
 import io.legado.app.utils.externalCache
 import io.legado.app.utils.externalFiles
-import io.legado.app.utils.fromJsonArray
 import io.legado.app.utils.normalizeFileName
 import io.legado.app.utils.compress.ZipUtils
-import io.legado.app.utils.isJsonArray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -188,8 +175,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
 
     fun deleteBookCache(book: Book, onDone: () -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
-            deleteMediaCache(book)
-            ExoPlayerHelper.releaseBookCaches(book)
             BookHelp.clearCache(book)
             CacheManifestHelper.delete(book)
             withContext(Dispatchers.Main) {
@@ -202,8 +187,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
     fun deleteBookCaches(books: List<Book>, onDone: () -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             books.forEach {
-                deleteMediaCache(it)
-                ExoPlayerHelper.releaseBookCaches(it)
                 BookHelp.clearCache(it)
                 CacheManifestHelper.delete(it)
             }
@@ -224,15 +207,12 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
         filter: CacheChapterFilter = CacheChapterFilter.ALL
     ): List<CacheChapterItem> {
         return withContext(Dispatchers.IO) {
-            val cacheNames = if (book.isMedia) emptySet() else getCacheFileNames(book)
+            val cacheNames = getCacheFileNames(book)
             val manifest = CacheManifestHelper.read(book)
             val dbChapters = if (key.isNullOrBlank()) {
                 appDb.bookChapterDao.getChapterList(book.bookUrl)
             } else {
                 appDb.bookChapterDao.search(book.bookUrl, key)
-            }
-            if (book.isMedia && CacheManifestHelper.mergeResourceUrls(dbChapters, manifest)) {
-                appDb.bookChapterDao.update(*dbChapters.toTypedArray())
             }
             val chapters = dbChapters.takeIf { it.isNotEmpty() }
                 ?: CacheManifestHelper.toChapters(manifest ?: return@withContext emptyList())
@@ -266,13 +246,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
         withContext(Dispatchers.IO) {
             if (chapters.isEmpty()) return@withContext
             chapters.forEach { chapter ->
-                if (book.isMedia) {
-                if (book.isVideo) {
-                    ExoPlayerHelper.removeVideoCache(chapter.resourceUrl, book)
-                } else {
-                    ExoPlayerHelper.removeMediaCache(chapter.resourceUrl, book)
-                }
-                }
                 BookHelp.delChapterCache(book, chapter)
             }
             refreshManifest(book)
@@ -280,7 +253,7 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
     }
 
     fun cacheBookChapters(book: Book, chapters: List<BookChapter>): Int {
-        if (book.isMedia || book.isLocal) return 0
+        if (book.isLocal) return 0
         val indexes = chapters
             .asSequence()
             .filterNot { it.isVolume }
@@ -293,57 +266,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
             CacheBook.start(appCtx, book, start, end)
         }
         return indexes.size
-    }
-
-    suspend fun cacheAudioChapters(
-        book: Book,
-        chapters: List<BookChapter>,
-        reloadOnFinished: Boolean = true
-    ): Int {
-        return cacheMediaChapters(book, chapters, reloadOnFinished)
-    }
-
-    suspend fun cacheMediaChapters(
-        book: Book,
-        chapters: List<BookChapter>,
-        reloadOnFinished: Boolean = true
-    ): Int {
-        if (!book.isMedia) return 0
-        val targets = withContext(Dispatchers.IO) {
-            val realChapters = chapters
-                .asSequence()
-                .filterNot { it.isVolume }
-                .toList()
-            if (CacheManifestHelper.mergeResourceUrls(realChapters, CacheManifestHelper.read(book))) {
-                appDb.bookChapterDao.update(*realChapters.toTypedArray())
-            }
-            realChapters
-                .asSequence()
-                .filterNot { isChapterCached(book, it) }
-                .toList()
-        }
-        if (targets.isEmpty()) return 0
-        val started = AudioCacheTaskManager.start(
-            book = book,
-            chapters = targets,
-            resolver = ::resolveMediaRequest,
-            onChapterResolved = { chapter, request ->
-                if (chapter.resourceUrl != request.url) {
-                    chapter.resourceUrl = request.url
-                    appDb.bookChapterDao.update(chapter)
-                }
-            },
-            onFinished = {
-                refreshManifest(book)
-                if (reloadOnFinished && mode == book.cacheManageMode) {
-                    load(mode)
-                }
-            }
-        )
-        if (started && mode == book.cacheManageMode) {
-            load(mode)
-        }
-        return if (started) targets.size else 0
     }
 
     suspend fun restoreCacheToBookshelf(item: CacheBookItem): Boolean {
@@ -395,9 +317,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
             val zipFile = File(outDir, "$fileName.zip").apply {
                 if (exists()) delete()
             }
-            if (book.isMedia) {
-                return@withContext createMediaCachePackage(book, cacheDir, outDir, fileName, zipFile)
-            }
             if (!cacheDir.exists() || cacheDir.listFiles().isNullOrEmpty()) {
                 throw IllegalStateException(context.getString(R.string.cache_manage_no_cache))
             }
@@ -408,73 +327,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
         }
     }
 
-    private fun createMediaCachePackage(
-        book: Book,
-        cacheDir: File,
-        outDir: File,
-        fileName: String,
-        zipFile: File
-    ): File {
-        val packageDir = File(outDir, "${fileName}_media").apply {
-            if (exists()) deleteRecursively()
-            mkdirs()
-        }
-        var hasCache = false
-        if (cacheDir.exists() && !cacheDir.listFiles().isNullOrEmpty()) {
-            cacheDir.copyRecursively(File(packageDir, "chapter_cache"), overwrite = true)
-            hasCache = true
-        }
-        val mediaDir = File(packageDir, "media_cache").apply { mkdirs() }
-        val chapters = (appDb.bookChapterDao.getChapterList(book.bookUrl)
-            .takeIf { it.isNotEmpty() }
-            ?: CacheManifestHelper.read(book)?.let(CacheManifestHelper::toChapters).orEmpty())
-            .filterNot { it.isVolume }
-            .mapNotNull { chapter ->
-                val chapterDir = File(mediaDir, chapter.index.toString())
-                if (!isChapterCached(book, chapter)) {
-                    chapterDir.deleteRecursively()
-                    return@mapNotNull null
-                }
-                val fileCount = if (book.isVideo) {
-                    ExoPlayerHelper.copyVideoCache(chapter.resourceUrl, chapterDir, book)
-                } else {
-                    ExoPlayerHelper.copyMediaCache(chapter.resourceUrl, chapterDir, book)
-                }
-                if (fileCount <= 0) {
-                    chapterDir.deleteRecursively()
-                    return@mapNotNull null
-                }
-                hasCache = true
-                MediaCacheManifest.Chapter(
-                    index = chapter.index,
-                    title = chapter.title,
-                    url = chapter.url,
-                    resourceUrl = chapter.resourceUrl,
-                    fileCount = fileCount
-                )
-            }
-        if (!hasCache) {
-            packageDir.deleteRecursively()
-            throw IllegalStateException(context.getString(R.string.cache_manage_no_cache))
-        }
-        File(packageDir, "manifest.json").writeText(
-            GSON.toJson(
-                MediaCacheManifest(
-                    bookName = book.name,
-                    author = book.author,
-                    bookUrl = book.bookUrl,
-                    chapters = chapters
-                )
-            )
-        )
-        val success = ZipUtils.zipFile(packageDir, zipFile)
-        packageDir.deleteRecursively()
-        if (!success || !zipFile.exists() || zipFile.length() <= 0L) {
-            throw IllegalStateException(context.getString(R.string.cache_manage_pack_failed))
-        }
-        return zipFile
-    }
-
     private fun groupByBook(items: List<CacheBookItem>): List<CacheBookItem> {
         return items
             .groupBy { it.groupKey }
@@ -482,8 +334,7 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
             .mapNotNull { group ->
                 val variants = group
                     .sortedWith(
-                        compareByDescending<CacheBookItem> { if (it.taskState.isVisibleAudioTask()) 1 else 0 }
-                            .thenByDescending { it.cachedCount }
+                        compareByDescending<CacheBookItem> { it.cachedCount }
                             .thenByDescending { it.storageSizeBytes }
                             .thenBy { it.sourceName }
                     )
@@ -491,7 +342,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
                 val groupKey = group.firstOrNull()?.groupKey ?: return@mapNotNull null
                 val selectedKey = selectedSourceKeys[groupKey]
                 val selected = group.firstOrNull { it.sourceKey == selectedKey }
-                    ?: group.firstOrNull { it.taskState.isVisibleAudioTask() }
                     ?: group.maxWithOrNull(
                         compareBy<CacheBookItem> { it.cachedCount }
                             .thenBy { it.storageSizeBytes }
@@ -513,10 +363,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
         mode: CacheManageMode,
         knownManifest: CacheBookManifest? = null
     ): CacheBookItem? {
-        val taskState = AudioCacheTaskManager.snapshot(book.bookUrl)
-        if (mode.isMedia) {
-            return buildMediaCacheBookItem(book, mode, knownManifest, taskState)
-        }
         if (knownManifest == null) return null
         val cacheNames = getCacheFileNames(book)
         val needsChapterList = book.totalChapterNum <= 0 || book.isNotShelf
@@ -541,41 +387,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
             sourceName = book.cacheSourceName(),
             cachedCount = cachedCount,
             totalChapterCount = totalChapterCount,
-            taskState = taskState,
-            manifest = manifest,
-            inBookshelf = !book.isNotShelf,
-            sourceAvailable = book.isLocal || book.getBookSource() != null
-        )
-    }
-
-    private fun buildMediaCacheBookItem(
-        book: Book,
-        mode: CacheManageMode,
-        initialManifest: CacheBookManifest?,
-        taskState: AudioCacheTaskState?
-    ): CacheBookItem? {
-        val manifest = initialManifest
-        if (manifest == null) return null
-        val candidateCachedIndexes = manifest.cachedIndexes()
-        val chapters = CacheManifestHelper.toChapters(manifest)
-        val realCachedCount = getMediaCachedCount(book, chapters, candidateCachedIndexes)
-        val taskCompletedCount = taskState?.completedChapters ?: 0
-        val rawCachedCount = maxOf(realCachedCount, taskCompletedCount)
-        val totalChapterCount = book.totalChapterNum.takeIf { it > 0 }
-            ?: manifest.totalChapterNum.takeIf { it > 0 }
-            ?: chapters.size.takeIf { it > 0 }
-            ?: taskState?.totalChapters?.takeIf { it > 0 }
-            ?: rawCachedCount.coerceAtLeast(1)
-        val cachedCount = rawCachedCount.coerceAtMost(totalChapterCount)
-        return CacheBookItem(
-            book = book,
-            mode = mode,
-            groupKey = book.cacheGroupKey(mode),
-            sourceKey = book.cacheSourceKey(),
-            sourceName = book.cacheSourceName(),
-            cachedCount = cachedCount,
-            totalChapterCount = totalChapterCount,
-            taskState = taskState,
             manifest = manifest,
             inBookshelf = !book.isNotShelf,
             sourceAvailable = book.isLocal || book.getBookSource() != null
@@ -589,12 +400,8 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
         val book = CacheManifestHelper.toBook(manifest)
         val chapters = CacheManifestHelper.toChapters(manifest)
         val cacheNames = getCacheFileNames(book)
-        val rawCachedCount = if (mode.isMedia) {
-            getMediaCachedCount(book, chapters, manifest.cachedIndexes())
-        } else {
-            chapters.count {
-                isChapterCached(book, it, cacheNames, validateImageContent = false)
-            }
+        val rawCachedCount = chapters.count {
+            isChapterCached(book, it, cacheNames, validateImageContent = false)
         }
         val totalChapterCount = manifest.totalChapterNum.takeIf { it > 0 }
             ?: chapters.size.takeIf { it > 0 }
@@ -615,22 +422,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
 
     private fun getFastCachedCount(cacheNames: Set<String>): Int {
         return cacheNames.count { it.endsWith(".nb") }
-    }
-
-    private fun getMediaCachedCount(book: Book, chapters: List<BookChapter>): Int {
-        return getMediaCachedCount(book, chapters, cachedIndexes = null)
-    }
-
-    private fun getMediaCachedCount(
-        book: Book,
-        chapters: List<BookChapter>,
-        cachedIndexes: Set<Int>? = null
-    ): Int {
-        return chapters
-            .asSequence()
-            .filterNot { it.isVolume }
-            .filter { cachedIndexes == null || it.index in cachedIndexes }
-            .count { isChapterCached(book, it) }
     }
 
     private fun getBookStorage(
@@ -738,21 +529,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
             )
         )
         val knownExternal = listOf(
-            CacheStorageGroup(
-                context.getString(R.string.cache_manage_storage_audio_offline),
-                listOf(File(externalCache, "audio_exoplayer"), File(externalCache, "audio_exoplayer_complete")),
-                CacheStorageDeleteTarget.AUDIO
-            ),
-            CacheStorageGroup(
-                context.getString(R.string.cache_manage_storage_video_preload),
-                listOf(File(externalCache, "exoplayer"), File(externalCache, "exoplayer_complete")),
-                CacheStorageDeleteTarget.VIDEO
-            ),
-            CacheStorageGroup(
-                context.getString(R.string.cache_manage_storage_player_temp),
-                listOf(File(externalCache, "video_temp"), File(externalCache, "video_temp_cache")),
-                CacheStorageDeleteTarget.PLAYER_TEMP
-            ),
             CacheStorageGroup(
                 context.getString(R.string.cache_manage_storage_cache_package),
                 listOf(File(externalCache, "cache_package")),
@@ -881,8 +657,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
 
     private fun getBookCacheStorageDetails(bookCacheRoot: File): List<CacheStorageDetail> {
         var textSize = 0L
-        var audioSize = 0L
-        var videoSize = 0L
         var mangaSize = 0L
         var otherSize = 0L
         bookCacheRoot.listFiles()
@@ -893,16 +667,12 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
                 val manifest = CacheManifestHelper.read(File(cacheDir, CacheManifestHelper.MANIFEST_FILE_NAME))
                 when {
                     manifest?.matches(CacheManageMode.MANGA) == true -> mangaSize += size
-                    manifest?.matches(CacheManageMode.VIDEO) == true -> videoSize += size
-                    manifest?.matches(CacheManageMode.AUDIO) == true -> audioSize += size
                     manifest?.matches(CacheManageMode.BOOK) == true -> textSize += size
                     else -> otherSize += size
                 }
             }
         return listOf(
             CacheStorageDetail(context.getString(R.string.cache_manage_storage_text_books), textSize),
-            CacheStorageDetail(context.getString(R.string.cache_manage_storage_audio_books), audioSize),
-            CacheStorageDetail(context.getString(R.string.cache_manage_storage_video_books), videoSize),
             CacheStorageDetail(context.getString(R.string.cache_manage_storage_manga_books), mangaSize),
             CacheStorageDetail(
                 context.getString(R.string.cache_manage_storage_other_books),
@@ -942,15 +712,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
                 .listFiles()
                 ?.filter { it.isDirectory && !CacheManifestHelper.hasManifest(it) }
                 .orEmpty()
-            CacheStorageDeleteTarget.AUDIO -> {
-                ExoPlayerHelper.clearAudioCache()
-                emptyList()
-            }
-            CacheStorageDeleteTarget.VIDEO -> {
-                ExoPlayerHelper.clearVideoCache()
-                emptyList()
-            }
-            CacheStorageDeleteTarget.PLAYER_TEMP -> listOf(File(externalCache, "video_temp"), File(externalCache, "video_temp_cache"))
             CacheStorageDeleteTarget.CACHE_PACKAGE -> listOf(File(externalCache, "cache_package"))
             CacheStorageDeleteTarget.READ_CONFIG -> listOf(File(externalCache, "readConfig"), File(externalCache, "readConfig.zip"))
             CacheStorageDeleteTarget.UPLOAD -> listOf(File(externalCache, "upload"))
@@ -990,12 +751,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
     private fun knownExternalCacheRoots(externalCache: File): List<File> {
         return listOf(
             File(externalCache, "qr.png"),
-            File(externalCache, "audio_exoplayer"),
-            File(externalCache, "audio_exoplayer_complete"),
-            File(externalCache, "exoplayer"),
-            File(externalCache, "exoplayer_complete"),
-            File(externalCache, "video_temp"),
-            File(externalCache, "video_temp_cache"),
             File(externalCache, "cache_package"),
             File(externalCache, "readConfig"),
             File(externalCache, "readConfig.zip"),
@@ -1052,8 +807,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
         validateImageContent: Boolean = true
     ): Boolean {
         if (book.isLocal) return false
-        if (book.isVideo) return ExoPlayerHelper.isVideoCached(chapter.resourceUrl, book)
-        if (book.isAudio) return ExoPlayerHelper.isMediaCached(chapter.resourceUrl, book)
         val hasContent = BookHelp.getChapterCacheFileNames(book, chapter).any(cacheNames::contains)
         return if (validateImageContent && book.isImage && hasContent) {
             BookHelp.hasImageContent(book, chapter)
@@ -1065,115 +818,12 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
     private fun getBooks(mode: CacheManageMode): List<Book> {
         return when (mode) {
             CacheManageMode.BOOK -> appDb.bookDao.getByTypeOnLine(BookType.text)
-            CacheManageMode.AUDIO -> getBooksByTypeWithNotShelf(BookType.audio)
-            CacheManageMode.VIDEO -> getBooksByTypeWithNotShelf(BookType.video)
             CacheManageMode.MANGA -> appDb.bookDao.getByTypeOnLine(BookType.image)
         }
     }
 
-    private fun getBooksByTypeWithNotShelf(@BookType.Type type: Int): List<Book> {
-        return (appDb.bookDao.getByTypeOnLine(type) +
-            appDb.bookDao.notShelfBooks.filter { it.isType(type) })
-            .distinctBy { it.bookUrl }
-    }
-
-    private fun deleteMediaCache(book: Book) {
-        if (!book.isMedia) return
-        val chapters = appDb.bookChapterDao.getChapterList(book.bookUrl)
-            .takeIf { it.isNotEmpty() }
-            ?: CacheManifestHelper.read(book)?.let(CacheManifestHelper::toChapters).orEmpty()
-        chapters
-            .forEach {
-                if (book.isVideo) {
-                    ExoPlayerHelper.removeVideoCache(it.resourceUrl, book)
-                } else {
-                    ExoPlayerHelper.removeMediaCache(it.resourceUrl, book)
-                }
-            }
-    }
-
     private fun refreshManifest(book: Book) {
         CacheManifestHelper.refresh(book)
-    }
-
-    private suspend fun resolveMediaRequest(
-        book: Book,
-        chapter: BookChapter
-    ): ExoPlayerHelper.MediaRequest {
-        chapter.resourceUrl
-            ?.takeIf { it.isNotBlank() }
-            ?.takeIf(::isDownloadableMediaContent)
-            ?.let { return ExoPlayerHelper.MediaRequest(it) }
-        val source = book.getBookSource()
-            ?: throw IllegalStateException(context.getString(R.string.book_source_not_found))
-        val candidates = linkedSetOf<String>()
-        BookHelp.getContent(book, chapter)
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { content -> normalizeMediaContent(book, content) }
-            ?.let(candidates::add)
-        WebBook.getContentAwait(source, book, chapter, needSave = true)
-            .trim()
-            .takeIf { it.isNotBlank() }
-            ?.let { content -> normalizeMediaContent(book, content) }
-            ?.let(candidates::add)
-        var lastError: Throwable? = null
-        for (content in candidates) {
-            try {
-                if (content.isJsonArray()) {
-                    return ExoPlayerHelper.MediaRequest(content)
-                }
-                return AnalyzeUrl(
-                    content,
-                    source = source,
-                    ruleData = book,
-                    chapter = chapter,
-                    coroutineContext = currentCoroutineContext()
-                ).getMediaRequest()
-            } catch (e: Exception) {
-                lastError = e
-            }
-        }
-        throw IllegalStateException(
-            lastError?.localizedMessage ?: context.getString(R.string.cache_manage_audio_url_empty)
-        )
-    }
-
-    private fun normalizeMediaContent(book: Book, content: String): String {
-        if (!book.isVideo) return content
-        if (content.startsWith("#EXTM3U")) {
-            return writeVideoTempManifest(content, "m3u8")
-        }
-        if (!content.startsWith("<")) return content
-        return writeVideoTempManifest(content, "mpd")
-    }
-
-    private fun writeVideoTempManifest(content: String, suffix: String): String {
-        val dir = File(appCtx.externalCache, "video_temp_cache").apply { mkdirs() }
-        val file = File(dir, "${MD5Utils.md5Encode(content)}.$suffix")
-        if (!file.isFile || file.readText() != content) {
-            file.writeText(content)
-        }
-        return Uri.fromFile(file).toString()
-    }
-
-    private fun isDownloadableMediaContent(content: String): Boolean {
-        val urls = if (content.isJsonArray()) {
-            GSON.fromJsonArray<String>(content).getOrNull().orEmpty()
-        } else {
-            listOf(content)
-        }
-        return urls.isNotEmpty() && urls.all {
-            val scheme = Uri.parse(it).scheme
-            scheme.equals("http", true) ||
-                scheme.equals("https", true) ||
-                (scheme.equals("file", true) && isVideoManifestUrl(it))
-        }
-    }
-
-    private fun isVideoManifestUrl(url: String): Boolean {
-        val lower = url.substringBefore('?').lowercase()
-        return lower.endsWith(".m3u8") || lower.endsWith(".mpd") || lower.endsWith(".ism")
     }
 
     private fun Book.cacheGroupKey(mode: CacheManageMode): String {
@@ -1210,7 +860,6 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
             storageSizeBytes = storageSizeBytes,
             storageSummary = storageSummary,
             storageCalculated = storageCalculated,
-            taskState = taskState,
             manifest = manifest,
             inBookshelf = inBookshelf,
             sourceAvailable = sourceAvailable
@@ -1225,8 +874,6 @@ private data class CacheBookStorage(
 
 enum class CacheManageMode(@StringRes val titleRes: Int, val bookType: Int) {
     BOOK(R.string.cache_manage_books, BookType.text),
-    AUDIO(R.string.cache_manage_audio, BookType.audio),
-    VIDEO(R.string.cache_manage_video, BookType.video),
     MANGA(R.string.cache_manage_manga, BookType.image)
 }
 
@@ -1247,7 +894,6 @@ data class CacheBookItem(
     val storageSizeBytes: Long = 0L,
     val storageSummary: String = "",
     val storageCalculated: Boolean = false,
-    val taskState: AudioCacheTaskState? = null,
     val manifest: CacheBookManifest? = null,
     val inBookshelf: Boolean = true,
     val sourceAvailable: Boolean = true,
@@ -1263,7 +909,6 @@ data class CacheBookSourceVariant(
     val storageSizeBytes: Long = 0L,
     val storageSummary: String = "",
     val storageCalculated: Boolean = false,
-    val taskState: AudioCacheTaskState? = null,
     val manifest: CacheBookManifest? = null,
     val inBookshelf: Boolean = true,
     val sourceAvailable: Boolean = true
@@ -1310,9 +955,6 @@ enum class CacheStorageDeleteTarget {
     IMAGE_TEMP,
     SO_DOWNLOAD,
     TEMP_BOOK_CACHE,
-    AUDIO,
-    VIDEO,
-    PLAYER_TEMP,
     CACHE_PACKAGE,
     READ_CONFIG,
     UPLOAD,
@@ -1323,36 +965,8 @@ enum class CacheStorageDeleteTarget {
     OTHER_TEMP
 }
 
-private data class MediaCacheManifest(
-    val bookName: String,
-    val author: String,
-    val bookUrl: String,
-    val chapters: List<Chapter>
-) {
-    data class Chapter(
-        val index: Int,
-        val title: String,
-        val url: String,
-        val resourceUrl: String?,
-        val fileCount: Int
-    )
-}
-
 private fun CacheBookManifest.matches(mode: CacheManageMode): Boolean {
     return type and mode.bookType > 0
-}
-
-private val CacheManageMode.isMedia: Boolean
-    get() = this == CacheManageMode.AUDIO || this == CacheManageMode.VIDEO
-
-private val Book.isMedia: Boolean
-    get() = isAudio || isVideo
-
-private val Book.cacheManageMode: CacheManageMode
-    get() = if (isVideo) CacheManageMode.VIDEO else CacheManageMode.AUDIO
-
-private fun AudioCacheTaskState?.isVisibleAudioTask(): Boolean {
-    return this?.active == true || this?.status == CacheTaskStatus.PAUSED
 }
 
 private fun List<BookChapter>.filterByKey(key: String?): List<BookChapter> {

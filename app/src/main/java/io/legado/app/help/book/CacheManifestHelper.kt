@@ -4,7 +4,6 @@ import io.legado.app.constant.AppLog
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
-import io.legado.app.help.exoplayer.ExoPlayerHelper
 import io.legado.app.help.globalExecutor
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
@@ -62,7 +61,7 @@ object CacheManifestHelper {
         val cachedByIndex = realChapters.associate { it.index to isChapterCached(it) }
         val cachedCount = cachedByIndex.values.count { it }
         val file = manifestFile(book)
-        if (cachedCount <= 0 && !book.isAudio && !book.isVideo) {
+        if (cachedCount <= 0) {
             file.delete()
             return null
         }
@@ -120,16 +119,10 @@ object CacheManifestHelper {
                 delete(book)
                 return@runCatching null
             }
-            val cacheNames = if (book.isAudio || book.isVideo) {
-                emptySet()
-            } else {
-                BookHelp.getCacheDir(book).list()?.toSet().orEmpty()
-            }
+            val cacheNames = BookHelp.getCacheDir(book).list()?.toSet().orEmpty()
             write(book, chapters) { chapter ->
                 when {
                     book.isLocal -> false
-                    book.isVideo -> ExoPlayerHelper.isVideoCached(chapter.resourceUrl, book)
-                    book.isAudio -> ExoPlayerHelper.isMediaCached(chapter.resourceUrl, book)
                     else -> BookHelp.getChapterCacheFileNames(book, chapter).any(cacheNames::contains)
                 }
             }

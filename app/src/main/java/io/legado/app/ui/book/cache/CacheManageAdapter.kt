@@ -17,8 +17,6 @@ class CacheManageAdapter(
     private val callback: Callback
 ) : DiffRecyclerAdapter<CacheBookItem, ItemCacheManageBookBinding>(context) {
 
-    private var taskStates: Map<String, AudioCacheTaskState> = emptyMap()
-
     override val diffItemCallback: DiffUtil.ItemCallback<CacheBookItem> =
         object : DiffUtil.ItemCallback<CacheBookItem>() {
             override fun areItemsTheSame(oldItem: CacheBookItem, newItem: CacheBookItem): Boolean {
@@ -37,7 +35,6 @@ class CacheManageAdapter(
                     oldItem.storageSummary == newItem.storageSummary &&
                     oldItem.storageCalculated == newItem.storageCalculated &&
                     oldItem.mode == newItem.mode &&
-                    oldItem.taskState == newItem.taskState &&
                     oldItem.inBookshelf == newItem.inBookshelf &&
                     oldItem.sourceAvailable == newItem.sourceAvailable &&
                     oldItem.sourceVariants == newItem.sourceVariants
@@ -54,10 +51,6 @@ class CacheManageAdapter(
         item: CacheBookItem,
         payloads: MutableList<Any>
     ) = binding.run {
-        if (payloads.any { it === PAYLOAD_TASK_STATE }) {
-            updateTaskViews(this, item)
-            return@run
-        }
         val book = item.book
         root.background = UiCorner.rounded(
             ContextCompat.getColor(context, R.color.background_card),
@@ -68,7 +61,7 @@ class CacheManageAdapter(
             ContextCompat.getColor(context, R.color.background_card),
             UiCorner.actionRadius(context)
         )
-        listOf(btnChapters, btnUpload, btnDelete, btnBookshelf, btnStop).forEach {
+        listOf(btnChapters, btnUpload, btnDelete, btnBookshelf).forEach {
             it.background = UiCorner.actionSelector(
                 ContextCompat.getColor(context, R.color.background_card),
                 ContextCompat.getColor(context, R.color.background_menu),
@@ -96,34 +89,11 @@ class CacheManageAdapter(
             else R.string.cache_manage_add_bookshelf
         )
         if (item.manifest != null) btnBookshelf.visible() else btnBookshelf.gone()
-        updateTaskViews(this, item)
-    }
-
-    private fun updateTaskViews(binding: ItemCacheManageBookBinding, item: CacheBookItem) = binding.run {
-        val taskState = taskStateFor(item)
-        val isCaching = taskState?.active == true
-        val isPaused = taskState?.status == CacheTaskStatus.PAUSED
-        if (isCaching || isPaused) {
-            tvTask.visible()
-            tvTask.text = taskState.message
-            btnStop.setText(if (isPaused) R.string.resume else R.string.pause)
-            btnStop.visible()
-        } else {
-            val lastMessage = taskState?.message
-            if (!lastMessage.isNullOrBlank() && taskState.status != CacheTaskStatus.COMPLETED) {
-                tvTask.visible()
-                tvTask.text = lastMessage
-            } else {
-                tvTask.gone()
-            }
-            btnStop.gone()
-        }
         val hasCache = item.cachedCount > 0
-        val taskLocked = isCaching || isPaused
-        btnUpload.isEnabled = hasCache && !taskLocked
-        btnDelete.isEnabled = hasCache && !taskLocked
-        btnUpload.alpha = if (hasCache && !taskLocked) 1f else 0.45f
-        btnDelete.alpha = if (hasCache && !taskLocked) 1f else 0.45f
+        btnUpload.isEnabled = hasCache
+        btnDelete.isEnabled = hasCache
+        btnUpload.alpha = if (hasCache) 1f else 0.45f
+        btnDelete.alpha = if (hasCache) 1f else 0.45f
     }
 
     override fun registerListener(holder: ItemViewHolder, binding: ItemCacheManageBookBinding) {
@@ -142,23 +112,8 @@ class CacheManageAdapter(
         binding.btnDelete.setOnClickListener {
             getItem(holder.layoutPosition)?.let(callback::deleteBookCache)
         }
-        binding.btnStop.setOnClickListener {
-            getItem(holder.layoutPosition)?.let(callback::stopAudioCache)
-        }
         binding.btnSource.setOnClickListener {
             getItem(holder.layoutPosition)?.let(callback::selectSource)
-        }
-    }
-
-    fun updateTaskStates(states: Map<String, AudioCacheTaskState>) {
-        val changedBookUrls = (taskStates.keys + states.keys)
-            .filterTo(hashSetOf<String>()) { taskStates[it] != states[it] }
-        taskStates = states
-        if (changedBookUrls.isEmpty()) return
-        getItems().forEachIndexed { index, item ->
-            if (item.containsBookUrl(changedBookUrls)) {
-                notifyItemChanged(index, PAYLOAD_TASK_STATE)
-            }
         }
     }
 
@@ -167,21 +122,7 @@ class CacheManageAdapter(
         fun upload(item: CacheBookItem)
         fun restoreToBookshelf(item: CacheBookItem)
         fun deleteBookCache(item: CacheBookItem)
-        fun stopAudioCache(item: CacheBookItem)
         fun selectSource(item: CacheBookItem)
-    }
-
-    private fun CacheBookItem.containsBookUrl(bookUrls: Set<String>): Boolean {
-        return book.bookUrl in bookUrls || sourceVariants.any { it.book.bookUrl in bookUrls }
-    }
-
-    private fun taskStateFor(item: CacheBookItem): AudioCacheTaskState? {
-        taskStates[item.book.bookUrl]?.let { return it }
-        item.sourceVariants.forEach { variant ->
-            taskStates[variant.book.bookUrl]?.let { return it }
-            variant.taskState?.let { return it }
-        }
-        return item.taskState
     }
 
     private fun CacheBookItem.formattedStorageSize(): String {
@@ -195,9 +136,5 @@ class CacheManageAdapter(
         } else {
             String.format(java.util.Locale.getDefault(), "%.1f KB", bytes / 1024.0)
         }
-    }
-
-    private companion object {
-        private val PAYLOAD_TASK_STATE = Any()
     }
 }

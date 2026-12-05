@@ -170,15 +170,6 @@ class ExploreShowActivity : VMBaseActivity<ActivityExploreShowBinding, ExploreSh
     }
 
     override fun showBookInfo(book: SearchBook) {
-        lifecycleScope.launch {
-            val isVideo = withContext(IO) {
-                SearchBookOpenHelper.isVideoResult(book, viewModel.sourceTypeHint())
-            }
-            if (isVideo) {
-                SearchBookOpenHelper.open(this@ExploreShowActivity, book, true)
-            } else {
-                SearchBookOpenHelper.open(this@ExploreShowActivity, book, false)
-            }
-        }
+        SearchBookOpenHelper.open(this@ExploreShowActivity, book, false)
     }
 }

@@ -34,7 +34,6 @@ import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.data.entities.SearchKeyword
 import io.legado.app.databinding.ActivityBookSearchBinding
-import io.legado.app.help.book.isVideo
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.dialogs.selector
@@ -63,7 +62,6 @@ import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.startActivity
-import io.legado.app.utils.startActivityForBook
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import io.legado.app.utils.visible
 import kotlinx.coroutines.Dispatchers.IO
@@ -541,19 +539,7 @@ class SearchActivity : VMBaseActivity<ActivityBookSearchBinding, SearchViewModel
      * 显示书籍详情
      */
     override fun showBookInfo(book: SearchBook) {
-        lifecycleScope.launch {
-            val isVideo = withContext(IO) {
-                SearchBookOpenHelper.isVideoResult(
-                    book,
-                    viewModel.searchScope.getSingleBookSourcePart()?.bookSourceType
-                )
-            }
-            if (isVideo) {
-                SearchBookOpenHelper.open(this@SearchActivity, book, true)
-            } else {
-                SearchBookOpenHelper.open(this@SearchActivity, book, false)
-            }
-        }
+        SearchBookOpenHelper.open(this@SearchActivity, book, false)
     }
 
     /**
@@ -607,10 +593,6 @@ class SearchActivity : VMBaseActivity<ActivityBookSearchBinding, SearchViewModel
      * 显示书籍详情
      */
     override fun showBookInfo(book: Book) {
-        if (book.isVideo) {
-            startActivityForBook(book)
-            return
-        }
         startActivity<BookInfoActivity> {
             putExtra("name", book.name)
             putExtra("author", book.author)

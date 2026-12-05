@@ -5,7 +5,6 @@ import io.legado.app.help.config.NavigationBarIconConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig
 import io.legado.app.help.config.ThemePackageManager
-import io.legado.app.model.VideoPlay.VIDEO_PREF_NAME
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.externalFiles
@@ -55,7 +54,6 @@ object RestoreJournal {
         addIfBackupExists(ReadBookConfig.configFileName, ReadBookConfig.configFilePath)
         addIfBackupExists(ReadBookConfig.shareConfigFileName, ReadBookConfig.shareConfigFilePath)
         addIfBackupExists("config.xml", sharedPrefsFile("${appCtx.packageName}_preferences").absolutePath)
-        addIfBackupExists("videoConfig.xml", sharedPrefsFile(VIDEO_PREF_NAME).absolutePath)
         Restore.backgroundAssetDirNames.forEach { dirName ->
             if (File(path, dirName).isDirectory) {
                 targets.add(appCtx.externalFiles.getFile(dirName))

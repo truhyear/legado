@@ -99,18 +99,6 @@
             android:textSize="11sp"
             tools:text="正文 1.20 MB · 图片 24.00 MB" />
 
-        <TextView
-            android:id="@+id/tv_task"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/secondaryText"
-            android:textSize="11sp"
-            android:visibility="gone"
-            tools:text="2/12 · 4.2 M / 20 M · 512 kb/s" />
-
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -183,22 +171,6 @@
                     android:text="@string/cache_manage_add_bookshelf"
                     android:textColor="@color/primaryText"
                     android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/btn_stop"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_book_info_action_secondary"
-                    android:gravity="center"
-                    android:minWidth="56dp"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:singleLine="true"
-                    android:text="@string/stop"
-                    android:textColor="@color/primaryText"
-                    android:textSize="13sp"
-                    android:visibility="gone" />
 
             </LinearLayout>
 

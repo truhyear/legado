@@ -384,7 +384,6 @@ object AiLibraryTool {
     }
 
     private fun searchBookToJson(book: SearchBook): JSONObject {
-        val isVideo = appDb.bookSourceDao.getBookSource(book.origin)?.bookSourceType == BookSourceType.video
         return JSONObject().apply {
             put("name", book.name)
             put("author", book.author)
@@ -395,10 +394,10 @@ object AiLibraryTool {
             put("coverUrl", book.coverUrl ?: "")
             put("intro", book.intro ?: "")
             put("latestChapterTitle", book.latestChapterTitle ?: "")
-            put("target", if (isVideo) "video" else "bookInfo")
+            put("target", "bookInfo")
             put("openAction", JSONObject().apply {
                 put("type", "open_search_book")
-                put("target", if (isVideo) "video" else "bookInfo")
+                put("target", "bookInfo")
                 put("name", book.name)
                 put("author", book.author)
                 put("bookUrl", book.bookUrl)

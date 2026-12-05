@@ -88,7 +88,6 @@ import io.legado.app.lib.theme.titleTypeface
 import io.legado.app.lib.theme.uiTypeface
 import io.legado.app.model.remote.RemoteBookWebDav
 import io.legado.app.ui.about.AppLogDialog
-import io.legado.app.ui.book.audio.AudioPlayActivity
 import io.legado.app.ui.book.changecover.ChangeCoverDialog
 import io.legado.app.ui.book.changesource.ChangeBookSourceDialog
 import io.legado.app.ui.book.group.GroupSelectDialog
@@ -104,7 +103,6 @@ import io.legado.app.ui.book.toc.BookTocLoadingActivity
 import io.legado.app.ui.book.toc.TocActivityResult
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.login.SourceLoginActivity
-import io.legado.app.ui.video.VideoPlayerActivity
 import io.legado.app.ui.widget.dialog.PhotoDialog
 import io.legado.app.ui.widget.dialog.VariableDialog
 import io.legado.app.ui.widget.dialog.WaitDialog
@@ -1785,6 +1783,10 @@ class BookInfoActivity :
     }
 
     private fun startReadActivity(book: Book) {
+        if (book.isAudio || book.isVideo) {
+            toastOnUi(R.string.media_play_removed)
+            return
+        }
         if (viewModel.chapterListData.value.isNullOrEmpty()) {
             readBookResult.launch(
                 Intent(this, BookTocLoadingActivity::class.java)
@@ -1796,31 +1798,18 @@ class BookInfoActivity :
             )
             return
         }
-        when {
-            book.isAudio -> readBookResult.launch(
-                Intent(this, AudioPlayActivity::class.java)
-                    .putExtra("bookUrl", book.bookUrl)
-                    .putExtra("inBookshelf", viewModel.inBookshelf)
+        readBookResult.launch(
+            Intent(
+                this,
+                when {
+                    !book.isLocal && book.isImage && AppConfig.showMangaUi -> ReadMangaActivity::class.java
+                    else -> ReadBookActivity::class.java
+                }
             )
-            book.isVideo -> readBookResult.launch(
-                Intent(this, VideoPlayerActivity::class.java)
-                    .putExtra("bookUrl", book.bookUrl)
-                    .putExtra("inBookshelf", viewModel.inBookshelf)
-            )
-
-            else -> readBookResult.launch(
-                Intent(
-                    this,
-                    when {
-                        !book.isLocal && book.isImage && AppConfig.showMangaUi -> ReadMangaActivity::class.java
-                        else -> ReadBookActivity::class.java
-                    }
-                )
-                    .putExtra("bookUrl", book.bookUrl)
-                    .putExtra("inBookshelf", viewModel.inBookshelf)
-                    .putExtra("chapterChanged", chapterChanged)
-            )
-        }
+                .putExtra("bookUrl", book.bookUrl)
+                .putExtra("inBookshelf", viewModel.inBookshelf)
+                .putExtra("chapterChanged", chapterChanged)
+        )
     }
 
     override val oldBook: Book?

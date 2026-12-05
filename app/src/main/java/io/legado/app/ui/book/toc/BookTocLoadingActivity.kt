@@ -26,11 +26,9 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.model.ReadBook
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.model.webBook.WebBook
-import io.legado.app.ui.book.audio.AudioPlayActivity
 import io.legado.app.ui.book.info.BookInfoActivity
 import io.legado.app.ui.book.manga.ReadMangaActivity
 import io.legado.app.ui.book.read.ReadBookActivity
-import io.legado.app.ui.video.VideoPlayerActivity
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import kotlinx.coroutines.currentCoroutineContext
@@ -64,9 +62,13 @@ class BookTocLoadingActivity :
     }
 
     private fun startReadActivity(book: Book) {
+        if (book.isVideo || book.isAudio) {
+            toastOnUi(R.string.media_play_removed)
+            setResult(Activity.RESULT_CANCELED)
+            finish()
+            return
+        }
         val cls = when {
-            book.isVideo -> VideoPlayerActivity::class.java
-            book.isAudio -> AudioPlayActivity::class.java
             !book.isLocal && book.isImage && AppConfig.showMangaUi -> ReadMangaActivity::class.java
             else -> ReadBookActivity::class.java
         }
@@ -83,9 +85,7 @@ class BookTocLoadingActivity :
                 removeExtra("inBookshelf")
             }
 
-            if (book.isAudio || book.isVideo) {
-                removeExtra("chapterChanged")
-            } else if (sourceIntent.hasExtra("chapterChanged")) {
+            if (sourceIntent.hasExtra("chapterChanged")) {
                 putExtra("chapterChanged", sourceIntent.getBooleanExtra("chapterChanged", false))
             } else {
                 removeExtra("chapterChanged")

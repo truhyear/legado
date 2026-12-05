@@ -33,9 +33,6 @@ import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import io.legado.app.utils.visible
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -49,9 +46,6 @@ class CacheManageActivity :
     override val viewModel by viewModels<CacheManageViewModel>()
 
     private val adapter by lazy { CacheManageAdapter(this, this) }
-    private var audioTaskReloadJob: Job? = null
-    private var lastMissingTaskReloadAt = 0L
-    private val handledTerminalTaskReloads = hashSetOf<String>()
     private var showingStats = false
     private var swipeDownX = 0f
     private var swipeDownY = 0f
@@ -59,7 +53,6 @@ class CacheManageActivity :
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         initView()
         observeData()
-        observeTasks()
         viewModel.load(CacheManageMode.BOOK)
     }
 
@@ -86,7 +79,7 @@ class CacheManageActivity :
             ContextCompat.getColor(this@CacheManageActivity, R.color.background_menu),
             UiCorner.panelRadius(this@CacheManageActivity)
         )
-        listOf(btnBooks, btnAudio, btnVideo, btnManga, btnStats).forEach {
+        listOf(btnBooks, btnManga, btnStats).forEach {
             it.background = UiCorner.actionSelector(
                 Color.TRANSPARENT,
                 ContextCompat.getColor(this@CacheManageActivity, R.color.background_card),
@@ -103,8 +96,6 @@ class CacheManageActivity :
         recyclerView.adapter = adapter
         (recyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         btnBooks.setOnClickListener { switchMode(CacheManageMode.BOOK) }
-        btnAudio.setOnClickListener { switchMode(CacheManageMode.AUDIO) }
-        btnVideo.setOnClickListener { switchMode(CacheManageMode.VIDEO) }
         btnManga.setOnClickListener { switchMode(CacheManageMode.MANGA) }
         btnStats.setOnClickListener { showStats() }
         btnUploadAll.setOnClickListener { uploadAll() }
@@ -131,62 +122,6 @@ class CacheManageActivity :
         }
         viewModel.loadingLiveData.observe(this) { loading ->
             if (loading && !showingStats) binding.rotateLoading.visible() else binding.rotateLoading.gone()
-        }
-    }
-
-    private fun observeTasks() {
-        lifecycleScope.launch {
-            AudioCacheTaskManager.states.collectLatest { states ->
-                adapter.updateTaskStates(states)
-                if (viewModel.mode == CacheManageMode.AUDIO || viewModel.mode == CacheManageMode.VIDEO) {
-                    reloadAudioItemsWhenNeeded(states)
-                }
-            }
-        }
-    }
-
-    private fun reloadAudioItemsWhenNeeded(states: Map<String, AudioCacheTaskState>) {
-        val stateValues = states.values
-        val activeTaskBookUrls = stateValues
-            .asSequence()
-            .filter { it.active }
-            .mapTo(hashSetOf<String>()) { it.bookUrl }
-        if (activeTaskBookUrls.isNotEmpty()) {
-            val visibleBookUrls = hashSetOf<String>()
-            adapter.getItems().forEach { item ->
-                if (item.sourceVariants.isEmpty()) {
-                    visibleBookUrls.add(item.book.bookUrl)
-                } else {
-                    item.sourceVariants.forEach { visibleBookUrls.add(it.book.bookUrl) }
-                }
-            }
-            val missingActiveTasks = activeTaskBookUrls - visibleBookUrls
-            if (missingActiveTasks.isNotEmpty()) {
-                val now = System.currentTimeMillis()
-                if (now - lastMissingTaskReloadAt > MISSING_TASK_RELOAD_INTERVAL_MS && !viewModel.isLoading()) {
-                    lastMissingTaskReloadAt = now
-                    scheduleAudioTaskReload(MISSING_TASK_RELOAD_DELAY_MS)
-                }
-            }
-        }
-        stateValues
-            .filter { !it.active && it.status.isTerminalForListRefresh() }
-            .forEach { state ->
-                val key = "${state.bookUrl}:${state.status}:${state.completedChapters}:${state.totalChapters}"
-                if (handledTerminalTaskReloads.add(key)) {
-                    scheduleAudioTaskReload(TERMINAL_TASK_RELOAD_DELAY_MS)
-                }
-            }
-    }
-
-    private fun scheduleAudioTaskReload(delayMs: Long) {
-        if (audioTaskReloadJob?.isActive == true) return
-        audioTaskReloadJob = lifecycleScope.launch {
-            delay(delayMs)
-            val mode = viewModel.mode
-            if ((mode == CacheManageMode.AUDIO || mode == CacheManageMode.VIDEO) && !viewModel.isLoading()) {
-                viewModel.load(mode)
-            }
         }
     }
 
@@ -228,13 +163,9 @@ class CacheManageActivity :
 
     private fun updateTabs(mode: CacheManageMode?) = binding.run {
         btnBooks.isSelected = mode == CacheManageMode.BOOK
-        btnAudio.isSelected = mode == CacheManageMode.AUDIO
-        btnVideo.isSelected = mode == CacheManageMode.VIDEO
         btnManga.isSelected = mode == CacheManageMode.MANGA
         btnStats.isSelected = mode == null
         btnBooks.setTextColor(if (mode == CacheManageMode.BOOK) accentColor else primaryTextColor)
-        btnAudio.setTextColor(if (mode == CacheManageMode.AUDIO) accentColor else primaryTextColor)
-        btnVideo.setTextColor(if (mode == CacheManageMode.VIDEO) accentColor else primaryTextColor)
         btnManga.setTextColor(if (mode == CacheManageMode.MANGA) accentColor else primaryTextColor)
         btnStats.setTextColor(if (mode == null) accentColor else primaryTextColor)
     }
@@ -396,10 +327,6 @@ class CacheManageActivity :
         }
     }
 
-    override fun stopAudioCache(item: CacheBookItem) {
-        AudioCacheTaskManager.togglePause(item.book.bookUrl)
-    }
-
     override fun selectSource(item: CacheBookItem) {
         val variants = item.sourceVariants
         if (variants.size <= 1) return
@@ -431,7 +358,7 @@ class CacheManageActivity :
     }
 
     private fun uploadAll() {
-        val items = adapter.getItems().filter { it.cachedCount > 0 && !it.hasLockedAudioTask() }
+        val items = adapter.getItems().filter { it.cachedCount > 0 }
         if (items.isEmpty()) {
             toastOnUi(R.string.cache_manage_batch_empty)
             return
@@ -457,7 +384,7 @@ class CacheManageActivity :
     }
 
     private fun deleteAll() {
-        val items = adapter.getItems().filter { it.cachedCount > 0 && !it.hasLockedAudioTask() }
+        val items = adapter.getItems().filter { it.cachedCount > 0 }
         if (items.isEmpty()) {
             toastOnUi(R.string.cache_manage_batch_empty)
             return
@@ -494,34 +421,13 @@ class CacheManageActivity :
     }
 }
 
-private fun CacheTaskStatus.isTerminalForListRefresh(): Boolean {
-    return this == CacheTaskStatus.COMPLETED ||
-        this == CacheTaskStatus.PAUSED ||
-        this == CacheTaskStatus.CANCELLED ||
-        this == CacheTaskStatus.FAILED
-}
-
-private const val MISSING_TASK_RELOAD_INTERVAL_MS = 2500L
-private const val MISSING_TASK_RELOAD_DELAY_MS = 250L
-private const val TERMINAL_TASK_RELOAD_DELAY_MS = 600L
 private const val SWIPE_TAB_DISTANCE_DP = 72
 
 private val tabOrder = listOf(
     CacheManageMode.BOOK,
-    CacheManageMode.AUDIO,
-    CacheManageMode.VIDEO,
     CacheManageMode.MANGA,
     null
 )
-
-private fun CacheBookItem.hasLockedAudioTask(): Boolean {
-    if (AudioCacheTaskManager.snapshot(book.bookUrl).locksCacheActions()) return true
-    return sourceVariants.any { AudioCacheTaskManager.snapshot(it.book.bookUrl).locksCacheActions() }
-}
-
-private fun AudioCacheTaskState?.locksCacheActions(): Boolean {
-    return this?.active == true || this?.status == CacheTaskStatus.PAUSED
-}
 
 private fun summarySize(bytes: Long): String {
     val mb = bytes.toDouble() / 1024.0 / 1024.0

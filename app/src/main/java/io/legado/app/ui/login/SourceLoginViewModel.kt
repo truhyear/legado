@@ -11,9 +11,7 @@ import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.exception.NoStackTraceException
-import io.legado.app.model.AudioPlay
 import io.legado.app.model.ReadBook
-import io.legado.app.model.VideoPlay
 import io.legado.app.utils.toastOnUi
 
 class SourceLoginViewModel(application: Application) : BaseViewModel(application) {
@@ -34,18 +32,6 @@ class SourceLoginViewModel(application: Application) : BaseViewModel(application
                     book = ReadBook.book?.also {
                         chapter = appDb.bookChapterDao.getChapter(it.bookUrl, ReadBook.durChapterIndex)
                     }
-                }
-
-                BookType.audio -> {
-                    source = AudioPlay.bookSource
-                    book = AudioPlay.book
-                    chapter = AudioPlay.durChapter
-                }
-
-                BookType.video -> {
-                    source = VideoPlay.source
-                    book = VideoPlay.book
-                    chapter = VideoPlay.chapter
                 }
 
                 else -> {

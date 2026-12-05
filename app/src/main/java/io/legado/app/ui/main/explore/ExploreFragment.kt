@@ -1617,13 +1617,7 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
             withContext(IO) {
                 appDb.searchBookDao.insert(book)
             }
-            val isVideo = withContext(IO) {
-                SearchBookOpenHelper.isVideoResult(
-                    book,
-                    selectedDiscoverSourcePart?.bookSourceType ?: selectedDiscoverSource?.bookSourceType
-                )
-            }
-            SearchBookOpenHelper.open(requireContext(), book, isVideo)
+            SearchBookOpenHelper.open(requireContext(), book, false)
         }
     }
 

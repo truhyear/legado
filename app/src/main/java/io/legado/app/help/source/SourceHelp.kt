@@ -1,9 +1,5 @@
 package io.legado.app.help.source
 
-import android.content.Intent
-import android.os.Build
-import androidx.annotation.RequiresApi
-import androidx.core.content.ContextCompat
 import io.legado.app.constant.SourceType
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BaseSource
@@ -13,16 +9,11 @@ import io.legado.app.data.entities.RssSource
 import io.legado.app.help.AppCacheManager
 import io.legado.app.help.config.SourceConfig
 import io.legado.app.help.coroutine.Coroutine
-import io.legado.app.model.AudioPlay
 import io.legado.app.model.ReadBook
 import io.legado.app.model.ReadManga
-import io.legado.app.model.VideoPlay
-import io.legado.app.service.VideoPlayService
-import io.legado.app.ui.video.VideoPlayerActivity
 import io.legado.app.utils.EncoderUtils
 import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.splitNotBlank
-import io.legado.app.utils.startActivity
 import io.legado.app.utils.toastOnUi
 import splitties.init.appCtx
 
@@ -43,12 +34,8 @@ object SourceHelp {
         key ?: return null
         if (ReadBook.bookSource?.bookSourceUrl == key) {
             return ReadBook.bookSource
-        } else if (AudioPlay.bookSource?.bookSourceUrl == key) {
-            return AudioPlay.bookSource
         } else if (ReadManga.bookSource?.bookSourceUrl == key) {
             return ReadManga.bookSource
-        } else if (VideoPlay.source?.getKey() == key) {
-            return VideoPlay.source
         }
         return appDb.bookSourceDao.getBookSource(key)
             ?: appDb.rssSourceDao.getByKey(key)
@@ -186,22 +173,8 @@ object SourceHelp {
     }
 
     fun openVideoPlayer(source: BaseSource?, url: String, title: String, isFloat: Boolean) {
-        if (isFloat) {
-            val intent = Intent(appCtx, VideoPlayService::class.java).apply {
-                putExtra("videoUrl", url)
-                putExtra("videoTitle", title)
-                putExtra("sourceKey", source?.getKey())
-                putExtra("sourceType", source?.getSourceType())
-            }
-            ContextCompat.startForegroundService(appCtx, intent)
-        } else {
-            appCtx.startActivity<VideoPlayerActivity> {
-                putExtra("videoUrl", url)
-                putExtra("videoTitle", title)
-                putExtra("sourceKey", source?.getKey())
-                putExtra("sourceType", source?.getSourceType())
-            }
-        }
+        // 视频播放功能已移除, 保留 JS 接口以免脚本报错
+        appCtx.toastOnUi("当前版本已移除音视频功能")
     }
 
 }

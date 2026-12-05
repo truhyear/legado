@@ -77,9 +77,18 @@ jobs:
             -PRELEASE_KEY_PASSWORD=${{ secrets.KEY_PASSWORD }} \
             --stacktrace
 
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          # 实际产物在 app/build/outputs/apk/app/release/（有 flavor 子目录）
+          find app/build/outputs/apk -name '*.apk' -print
+          find app/build/outputs/apk -name '*.apk' -exec cp {} dist/ \;
+          ls -l dist
+
       - name: Verify signature
         run: |
-          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n1)
+          APK="$(find dist -name '*.apk' -print -quit)"
+          if [ -z "$APK" ]; then echo "::error::没有找到 APK"; exit 1; fi
           echo "apk=$APK"
           apksigner verify --print-certs "$APK"
 
@@ -91,11 +100,11 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: true
-          files: app/build/outputs/apk/release/*.apk
+          files: dist/*.apk
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: legado-release-${{ steps.ver.outputs.name }}
-          path: app/build/outputs/apk/release/*.apk
+          path: dist/*.apk
           retention-days: 30

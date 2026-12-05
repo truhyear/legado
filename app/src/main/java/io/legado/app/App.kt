@@ -56,6 +56,7 @@ import io.legado.app.utils.LogUtils
 import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.isDebuggable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.chromium.base.ThreadUtils
 import splitties.init.appCtx
@@ -79,6 +80,7 @@ class App : Application() {
         registerActivityLifecycleCallbacks(LifecycleHelp)
         defaultSharedPreferences.registerOnSharedPreferenceChangeListener(AppConfig)
         Coroutine.async {
+            // —— 关键路径：数据完整性、日志、通知渠道、事件总线、脚本引擎 ——
             RestoreJournal.recoverIfNeeded("应用启动检测到上次恢复未完成")
             RestoreJournal.markStableIfPending()
             LogUtils.init(this@App)
@@ -100,6 +102,14 @@ class App : Application() {
             initRhino()
             //初始化封面
             BookCover.toString()
+            //同步阅读记录
+            if (AppConfig.syncBookProgress) {
+                AppWebDav.downloadAllBookProgress()
+            }
+        }
+        Coroutine.async {
+            // —— 维护任务：不参与首帧，延迟到界面稳定后再跑，避免冷启动 IO/DB 争抢主线程 ——
+            delay(3_000)
             //清除过期数据
             appDb.cacheDao.clearDeadline(System.currentTimeMillis())
             if (getPrefBoolean(PreferKey.autoClearExpired, true)) {
@@ -111,7 +121,7 @@ class App : Application() {
             Backup.clearCache()
             ReadBookConfig.clearBgAndCache()
 //            ThemeConfig.clearBg() //每次手动切换主题时清理多余图片
-            //初始化简繁转换引擎
+            //初始化简繁转换引擎（首次用到时也会按需加载，这里只做预热）
             when (AppConfig.chineseConverterType) {
                 1 -> {
                     ChineseUtils.fixT2sDict()
@@ -122,10 +132,6 @@ class App : Application() {
             }
             //调整排序序号
             SourceHelp.adjustSortNumber()
-            //同步阅读记录
-            if (AppConfig.syncBookProgress) {
-                AppWebDav.downloadAllBookProgress()
-            }
         }
     }
 

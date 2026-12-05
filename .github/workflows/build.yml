@@ -34,6 +34,34 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Configure Gradle mirrors
+        run: |
+          # Maven Central 偶发 429 限流，前置阿里云镜像，官方源兜底
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'EOF'
+          def ALIYUN_GOOGLE = 'https://maven.aliyun.com/repository/google'
+          def ALIYUN_PUBLIC = 'https://maven.aliyun.com/repository/public'
+          def ALIYUN_PLUGIN = 'https://maven.aliyun.com/repository/gradle-plugin'
+          def JITPACK = 'https://jitpack.io'
+          settingsEvaluated { settings ->
+              settings.pluginManagement.repositories { h ->
+                  h.clear()
+                  h.maven { url = ALIYUN_PLUGIN }
+                  h.maven { url = ALIYUN_GOOGLE }
+                  h.maven { url = ALIYUN_PUBLIC }
+                  h.maven { url = JITPACK }
+                  h.gradlePluginPortal()
+              }
+              settings.dependencyResolutionManagement.repositories { h ->
+                  h.clear()
+                  h.maven { url = ALIYUN_GOOGLE }
+                  h.maven { url = ALIYUN_PUBLIC }
+                  h.maven { url = JITPACK }
+                  h.mavenCentral()
+              }
+          }
+          EOF
+
       # ubuntu-latest 自带 Android SDK；不用 android-actions/setup-android@v3
       # （该 action 会执行 `sdkmanager tools`，新版 SDK 里这个包已移除，必然失败）
       - name: Install platform 36 / build-tools 36.0.0

@@ -31,13 +31,15 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install platform 36 / build-tools 36.0.0
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
-          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          echo "sdk.dir=$SDK_ROOT" > local.properties
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "platforms;android-36" "build-tools;36.0.0" "build-tools;35.0.0"
+          echo "SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
 
       - name: Decode keystore
         env:
@@ -77,7 +79,7 @@ jobs:
         run: |
           APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n1)
           echo "apk=$APK"
-          $ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner verify --print-certs "$APK"
+          apksigner verify --print-certs "$APK"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

@@ -32,7 +32,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
+          # 不开 gradle cache：历史失败运行留下的负面元数据缓存会导致插件 marker 解析失败
+          # （同一 cache key 一直复用），干净下载更稳定
 
       - name: Install platform 36 / build-tools
         run: |

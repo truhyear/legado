@@ -67,9 +67,11 @@ jobs:
       - name: Assemble release
         run: |
           chmod +x gradlew
+          # app/build.gradle 里 storeFile file(...) 以 app/ 为基准解析相对路径，
+          # 必须传绝对路径，否则会去找 app/signing/keystore.jks
           ./gradlew :app:assembleRelease -PskipVitalLint=true \
             -PVERSION_NAME=${{ steps.ver.outputs.name }} \
-            -PRELEASE_STORE_FILE=signing/keystore.jks \
+            -PRELEASE_STORE_FILE=${{ github.workspace }}/signing/keystore.jks \
             -PRELEASE_STORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }} \
             -PRELEASE_KEY_ALIAS=${{ secrets.KEY_ALIAS }} \
             -PRELEASE_KEY_PASSWORD=${{ secrets.KEY_PASSWORD }} \

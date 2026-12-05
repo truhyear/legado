@@ -218,7 +218,61 @@ git -C ..\legado-E format-patch -1 <sha> --stdout | git apply -3
 
 ---
 
-## 8. 合规红线（fork 必须遵守）
+## 8. 功能边界（本 fork 定位：只做小说 + 漫画）
+
+2026-12-06 起，`own` 分支移除了视频/音频书播放，只保留：小说阅读、漫画阅读、TTS 朗读（含 HTTP TTS）。
+
+**已物理删除**（文件级，不是隐藏入口）：
+- `model/VideoPlay.kt`、`model/AudioPlay.kt`
+- `help/gsyVideo/`（10 个文件）、`ui/video/`（4 个文件）、`ui/book/audio/`（4 个文件）
+- `service/VideoPlayService.kt`、`service/AudioPlayService.kt`
+- `ui/book/cache/AudioCacheTaskManager.kt`、`AudioCacheActionReceiver.kt`
+- 播放器 layout/menu/drawable 19 个、`pref_config_other.xml` 视频设置项
+- 依赖：`gsyVideoPlayer-java`、`gsyVideoPlayer-exo2`、`danmakuFlameMaster`
+- `AndroidManifest.xml`：2 个 Activity、3 个 Service/Receiver 声明
+
+**刻意保留**（兼容性，别顺手删）：
+- `Book.isAudio` / `isVideo`、`BookType.audio/video`、`BookSourceType.audio/video` —— 书源 JSON 与数据库里还有这些值，删了会解析失败
+- `help/exoplayer/`、media3/ExoPlayer 依赖 —— `HttpReadAloudService`（HTTP TTS 朗读）在用
+- `service/TTSReadAloudService.kt`、`BaseReadAloudService.kt`、`model/ReadAloud.kt`
+- `NotificationId.AudioPlayService/VideoPlayService` 常量、`BaseReadAloudService` 里的 WifiLock tag 字符串（改名会动朗读锁语义）
+
+音视频书打开时的行为：`utils/ContextExtensions`、`FragmentExtensions`、`BookTocLoadingActivity`、`BookInfoActivity`、`SearchBookOpenHelper`、`SourceHelp.openVideoPlayer`（JS 接口）、RSS 视频条目 —— 统一 `toast` 提示「本版本已移除音视频功能」，不崩溃。
+
+### 性能基线（release APK，代码相同编译器、同机对比）
+
+| 指标 | 移除前 3.26.120600 | 移除后 3.26.120602 | 变化 |
+| --- | --- | --- | --- |
+| APK 体积 | 30.55 MB | 27.01 MB | **-11.6%** |
+| dex 方法数 | 325,969 | 291,856 | **-34,113（-10.5%）** |
+| dex 类数 | 40,057 | 35,148 | **-4,909（-12.3%）** |
+
+方法数/类数直接对应冷启动的类加载与校验量，所以这版启动和列表首屏都会轻一些。另外 `App.onCreate` 里的清理/预热类任务（过期缓存清理、规则大对象清理、封面缓存清理、简繁转换预加载、书源排序号调整）挪到了首帧之后 3 秒再跑，冷启动不再和首帧抢 DB/IO。
+
+复测方法：`powershell -File scripts\build-local.ps1 -Task assembleRelease` 后跑 `apk-metrics.ps1`（脚本在 `D:\DeepSeek\work`，未入库）。
+
+### 还能继续做的性能项（未做，需真机或单独验证）
+
+1. **R8 混淆/裁剪**：`minifyEnabled` 目前是 `false`。开启可再砍 20~30% 体积，但这个项目重度依赖反射（GSON 实体、Rhino 脚本桥、Room、Glide），必须逐条补 keep 规则 + 全套书源回归，不能盲开。
+2. **Baseline Profile**：需要一台真机跑 Macrobenchmark 生成 `baseline-prof.txt`，属于"有设备再做"的项。
+3. **阅读页首屏**：`ReadView` 的排版/分页在低端机上仍是瓶颈，需要 systrace 定位。
+
+---
+
+## 9. 发版日志（release body 自动生成）
+
+`.github/workflows/release.yml` 的 `Generate release notes` 步骤会：
+
+- 取上一个 tag 到当前提交的区间（`git describe --tags --abbrev=0`）
+- 用 pathspec 排除 `.github/`、`docs/`、`scripts/`，只列面向用户的改动，避免 `chore(ci)` 刷屏
+- 输出：版本号 + versionCode、区间提交数与 feat/fix 统计、APK 文件名与体积、SHA256、逐条改动、安装说明
+- 通过 `softprops/action-gh-release` 的 `body_path` 写进 Release 正文（若同名 Release 已存在则更新）
+
+想让日志更可读，就把提交信息写成 `feat(阅读页): xxx` / `fix(书源): xxx` 这种 conventional commit 格式。
+
+---
+
+## 10. 合规红线（fork 必须遵守）
 
 - GPL-3.0：分发 APK 必须同时提供对应源码（本仓库公开即满足）；修改处标注来源。
 - 上游 `LEGAL`/免责声明与 GPL 头必须保留；不得移除原作者版权声明。
